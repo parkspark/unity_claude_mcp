@@ -1,6 +1,5 @@
 # 사용예시
-![사용예시](image/unity_claude_mcp.gif)
-
+![사용예시](image/0703.gif)
 
 
 # Unity MCP
