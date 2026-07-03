@@ -1,3 +1,8 @@
+# 사용예시
+![사용예시](image/unity_claude_mcp.gif)
+
+
+
 # Unity MCP
 
 Claude Code에서 실행 중인 Unity Editor를 컨트롤하는 MCP 서버.
