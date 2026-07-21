@@ -15,13 +15,16 @@ Claude Code ──stdio──> server.py (Python MCP 서버)
         UnityMcpBridge.cs (Unity 에디터 브리지, TcpListener)
 ```
 
-- **브리지**: 유니티 프로젝트의 `Assets/Editor/McpBridge/UnityMcpBridge.cs`.
+- **브리지**: 저장소의 `UnityBridge/UnityMcpBridge.cs`를 유니티 프로젝트
+  `Assets/Editor/McpBridge/UnityMcpBridge.cs`로 복사.
   에디터가 켜져 있으면 `[InitializeOnLoad]`로 자동 기동. 콘솔에 `[McpBridge] Listening on 127.0.0.1:8722` 로그가 뜨면 준비 완료.
 - **MCP 서버**: `server.py` (FastMCP, stdio). 각 툴 호출을 TCP로 브리지에 전달.
 
 ## 설치
 
-1. `UnityMcpBridge.cs`를 유니티 프로젝트의 `Assets/Editor/McpBridge/`에 복사 (Newtonsoft.Json 패키지 필요 — 대부분의 프로젝트에 기본 포함).
+1. `UnityBridge/UnityMcpBridge.cs`를 유니티 프로젝트의
+   `Assets/Editor/McpBridge/UnityMcpBridge.cs`로 복사합니다.
+   Newtonsoft.Json과 Unity Input System 패키지가 필요합니다.
 2. MCP 서버 등록:
    ```
    claude mcp add --scope user unity -- uv --directory C:\Users\park\Desktop\dev_tool\unity_mcp run server.py
@@ -34,15 +37,17 @@ Claude Code ──stdio──> server.py (Python MCP 서버)
 | `unity_ping` / `unity_get_state` | 연결 확인, 에디터 상태(플레이/컴파일/씬) |
 | `unity_get_hierarchy` / `unity_get_gameobject` | 씬 계층구조, 오브젝트 상세 |
 | `unity_create_gameobject` / `unity_modify_gameobject` / `unity_delete_gameobject` | 오브젝트 생성·수정·삭제 |
+| `unity_create_gameobjects` | 여러 GameObject를 한 번에 배치 생성 |
 | `unity_add_component` / `unity_set_component_property` | 컴포넌트 추가, 프로퍼티 설정 (리플렉션) |
 | `unity_create_material` | URP Lit 머티리얼 생성 + 렌더러에 할당 |
 | `unity_play_mode` | play / pause / unpause / stop |
 | `unity_execute_menu_item` | 아무 에디터 메뉴나 실행 (예: `File/Save Project`) |
 | `unity_read_console` | 최근 콘솔 로그 조회 |
-| `unity_open_scene` / `unity_save_scene` | 씬 열기/저장 |
-| `unity_list_assets` | 에셋 검색 (`t:Material` 등) |
+| `unity_create_scene` / `unity_open_scene` / `unity_save_scene` | 네이티브 대화상자 없이 씬 생성·열기·저장 |
+| `unity_list_assets` | Assets 트리 에셋 검색과 결과 수 제한 |
 | `unity_refresh_assets` | AssetDatabase.Refresh (외부에서 수정한 스크립트 컴파일) |
 | `unity_screenshot` | game/scene 뷰 카메라 캡처 → PNG 경로 반환 |
+| `unity_send_key` | 플레이 모드에서 Input System 키 tap/press/release 시뮬레이션 |
 
 ## 설정
 

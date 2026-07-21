@@ -102,6 +102,24 @@ def unity_create_gameobject(
 
 
 @mcp.tool()
+def unity_create_gameobjects(objects: list[dict]) -> str:
+    """Create MANY GameObjects in ONE call. Always use this instead of repeated
+    unity_create_gameobject calls when creating 3 or more similar objects
+    (rows, walls, grids, boards).
+
+    objects: list of specs, each with the same fields as unity_create_gameobject:
+    {"name": str, "primitive": "Cube|Sphere|Capsule|Cylinder|Plane|Quad"?,
+     "parent": str?, "position": [x,y,z]?, "rotation": [x,y,z]?, "scale": [x,y,z]?}
+    Objects are created in order: an earlier item (e.g. an empty "Board") can be
+    the parent of later items. Give each object a unique name (e.g. "Cell_3_7").
+    Failures are reported per index; the rest are still created.
+    For very large layouts (50+ objects) prefer generating them from a
+    MonoBehaviour script in Awake()/Start() instead — zero tool calls.
+    """
+    return _send("create_gameobjects", {"objects": objects}, timeout=60.0)
+
+
+@mcp.tool()
 def unity_modify_gameobject(
     target: str,
     name: Optional[str] = None,
@@ -202,18 +220,33 @@ def unity_open_scene(path: str) -> str:
 
 
 @mcp.tool()
+def unity_create_scene(path: str, template: str = "empty") -> str:
+    """Create and save a new scene without opening a native Save dialog.
+
+    path must be a new asset path under Assets/ and end in .unity. template is
+    "empty" or "basic" (the latter adds Unity's default camera and light).
+    The active scene must already be saved, so this tool never discards edits or
+    waits for user interaction.
+    """
+    return _send("create_scene", {"path": path, "template": template})
+
+
+@mcp.tool()
 def unity_save_scene() -> str:
     """Save all open scenes."""
     return _send("save_scene")
 
 
 @mcp.tool()
-def unity_list_assets(filter: str, folder: Optional[str] = None) -> str:
+def unity_list_assets(filter: str, folder: Optional[str] = None, limit: int = 30) -> str:
     """Search project assets with an AssetDatabase filter, e.g. "t:Material", "t:Scene", "t:Prefab player".
 
-    folder: optional folder to search under, e.g. "Assets/Prefabs".
+    folder: optional folder to search under, e.g. "Assets/Prefabs". With no
+    folder, searches only the project's Assets/ tree (never Packages/).
+    limit: maximum paths returned (1..100, default 30). The response still
+    includes the full match count.
     """
-    return _send("list_assets", _clean({"filter": filter, "folder": folder}))
+    return _send("list_assets", _clean({"filter": filter, "folder": folder, "limit": limit}))
 
 
 @mcp.tool()
@@ -233,6 +266,18 @@ def unity_screenshot(
     return _send("screenshot", _clean({
         "view": view, "width": width, "height": height, "output_path": output_path,
     }), timeout=60.0)
+
+
+@mcp.tool()
+def unity_send_key(key: str, action: str = "tap", duration: float = 0.15) -> str:
+    """Simulate a keyboard key in play mode via the Input System (for gameplay verification).
+
+    key: Input System Key name, e.g. "leftArrow", "rightArrow", "upArrow", "downArrow",
+    "space", "a", "w", "digit1". action: "tap" (press then auto-release after
+    `duration` seconds), "press" (hold until released), or "release".
+    Requires play mode. Combos: press right → tap space → release right.
+    """
+    return _send("send_key", {"key": key, "action": action.lower(), "duration": duration})
 
 
 if __name__ == "__main__":
