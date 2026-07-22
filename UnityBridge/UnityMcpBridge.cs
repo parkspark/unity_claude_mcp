@@ -33,7 +33,7 @@ namespace McpBridge
     [InitializeOnLoad]
     public static class UnityMcpBridge
     {
-        const string BridgeVersion = "0.1.0";
+        const string BridgeVersion = "0.2.1";
         const int DefaultPort = 8722;
 
         static TcpListener listener;
@@ -318,6 +318,7 @@ namespace McpBridge
                 case "modify_gameobject": return CmdModifyGameObject(p);
                 case "delete_gameobject": return CmdDeleteGameObject(p);
                 case "add_component": return CmdAddComponent(p);
+                case "remove_component": return CmdRemoveComponent(p);
                 case "set_component_property": return CmdSetComponentProperty(p);
                 case "create_material": return CmdCreateMaterial(p);
                 case "play": EditorApplication.isPlaying = true; return Ok(new JObject { ["isPlaying"] = true });
@@ -332,6 +333,7 @@ namespace McpBridge
                 case "refresh_assets": AssetDatabase.Refresh(); return Ok(new JObject { ["refreshed"] = true });
                 case "screenshot": return CmdScreenshot(p);
                 case "send_key": return CmdSendKey(p);
+                case "get_input_state": return CmdGetInputState();
                 default: return Err($"unknown command: {cmd}");
             }
         }
@@ -488,6 +490,7 @@ namespace McpBridge
 
         static JObject CmdCreateGameObject(JObject p)
         {
+            if (EditorApplication.isPlaying) return Err("cannot create GameObjects while in play mode");
             var go = CreateOne(p, out var error);
             if (go == null) return Err(error);
             Selection.activeGameObject = go;
@@ -500,6 +503,7 @@ namespace McpBridge
 
         static JObject CmdCreateGameObjects(JObject p)
         {
+            if (EditorApplication.isPlaying) return Err("cannot create GameObjects while in play mode");
             if (!(p["objects"] is JArray specs) || specs.Count == 0)
                 return Err("objects must be a non-empty array of specs");
             if (specs.Count > MaxBatchCreate)
@@ -549,27 +553,30 @@ namespace McpBridge
 
         static JObject CmdModifyGameObject(JObject p)
         {
+            if (EditorApplication.isPlaying) return Err("cannot modify GameObjects while in play mode");
             var go = FindGameObject((string)p["target"]);
             if (go == null) return Err($"GameObject not found: {(string)p["target"]}");
+
+            // Resolve every fallible reference before recording or applying any
+            // mutation. A missing parent must leave the object entirely unchanged.
+            Transform requestedParent = null;
+            bool changeParent = p["parent"] != null;
+            if (changeParent)
+            {
+                string parentPath = (string)p["parent"];
+                if (!string.IsNullOrEmpty(parentPath))
+                {
+                    var parent = FindGameObject(parentPath);
+                    if (parent == null) return Err($"parent not found: {parentPath}");
+                    requestedParent = parent.transform;
+                }
+            }
             Undo.RecordObject(go.transform, "MCP Modify GameObject");
             Undo.RecordObject(go, "MCP Modify GameObject");
 
             if (p["name"] != null) go.name = (string)p["name"];
             if (p["active"] != null) go.SetActive((bool)p["active"]);
-            if (p["parent"] != null)
-            {
-                string parentPath = (string)p["parent"];
-                if (string.IsNullOrEmpty(parentPath))
-                {
-                    go.transform.SetParent(null, true);
-                }
-                else
-                {
-                    var parent = FindGameObject(parentPath);
-                    if (parent == null) return Err($"parent not found: {parentPath}");
-                    go.transform.SetParent(parent.transform, true);
-                }
-            }
+            if (changeParent) go.transform.SetParent(requestedParent, true);
             ApplyTransform(go.transform, p);
             EditorSceneManager.MarkSceneDirty(go.scene);
             return Ok(new JObject { ["path"] = GetPath(go.transform) });
@@ -577,6 +584,7 @@ namespace McpBridge
 
         static JObject CmdDeleteGameObject(JObject p)
         {
+            if (EditorApplication.isPlaying) return Err("cannot delete GameObjects while in play mode");
             var go = FindGameObject((string)p["target"]);
             if (go == null) return Err($"GameObject not found: {(string)p["target"]}");
             var scene = go.scene;
@@ -587,19 +595,63 @@ namespace McpBridge
 
         static JObject CmdAddComponent(JObject p)
         {
+            if (EditorApplication.isPlaying) return Err("cannot add components while in play mode");
             var go = FindGameObject((string)p["target"]);
             if (go == null) return Err($"GameObject not found: {(string)p["target"]}");
             string typeName = (string)p["component_type"];
             var type = FindType(typeName);
             if (type == null) return Err($"component type not found: {typeName}");
             if (!typeof(Component).IsAssignableFrom(type)) return Err($"{typeName} is not a Component");
+            bool allowMultiple = (bool?)p["allow_multiple"] ?? false;
+            var existing = go.GetComponent(type);
+            if (existing != null && !allowMultiple)
+            {
+                return Ok(new JObject
+                {
+                    ["added"] = type.FullName,
+                    ["path"] = GetPath(go.transform),
+                    ["alreadyPresent"] = true,
+                });
+            }
             var comp = Undo.AddComponent(go, type);
             EditorSceneManager.MarkSceneDirty(go.scene);
-            return Ok(new JObject { ["added"] = type.FullName, ["path"] = GetPath(go.transform) });
+            return Ok(new JObject
+            {
+                ["added"] = type.FullName,
+                ["path"] = GetPath(go.transform),
+                ["alreadyPresent"] = false,
+            });
+        }
+
+        static JObject CmdRemoveComponent(JObject p)
+        {
+            if (EditorApplication.isPlaying) return Err("cannot remove components while in play mode");
+            var go = FindGameObject((string)p["target"]);
+            if (go == null) return Err($"GameObject not found: {(string)p["target"]}");
+            string typeName = (string)p["component_type"];
+            var type = FindType(typeName);
+            if (type == null) return Err($"component type not found: {typeName}");
+            if (type == typeof(Transform) || typeof(Transform).IsAssignableFrom(type))
+                return Err("Transform cannot be removed");
+            if (!typeof(Component).IsAssignableFrom(type)) return Err($"{typeName} is not a Component");
+
+            bool removeAll = (bool?)p["remove_all"] ?? false;
+            var matches = go.GetComponents(type).Where(c => c != null).ToArray();
+            if (matches.Length == 0) return Err($"component '{typeName}' not found on {go.name}");
+            int count = removeAll ? matches.Length : 1;
+            for (int i = 0; i < count; i++) Undo.DestroyObjectImmediate(matches[i]);
+            EditorSceneManager.MarkSceneDirty(go.scene);
+            return Ok(new JObject
+            {
+                ["removed"] = count,
+                ["component"] = type.FullName,
+                ["path"] = GetPath(go.transform),
+            });
         }
 
         static JObject CmdSetComponentProperty(JObject p)
         {
+            if (EditorApplication.isPlaying) return Err("cannot set component properties while in play mode");
             var go = FindGameObject((string)p["target"]);
             if (go == null) return Err($"GameObject not found: {(string)p["target"]}");
             string compName = (string)p["component_type"];
@@ -632,6 +684,7 @@ namespace McpBridge
 
         static JObject CmdCreateMaterial(JObject p)
         {
+            if (EditorApplication.isPlaying) return Err("cannot create materials while in play mode");
             string name = (string)p["name"] ?? "McpMaterial";
             var shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
             if (shader == null) return Err("no suitable shader found (URP Lit / Standard)");
@@ -758,6 +811,9 @@ namespace McpBridge
             string path = (string)p["output_path"];
             if (string.IsNullOrEmpty(path))
                 path = Path.Combine(Path.GetTempPath(), $"unity_mcp_{DateTime.Now:yyyyMMdd_HHmmss}.png");
+            path = Path.GetFullPath(path);
+            string outputDirectory = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(outputDirectory)) Directory.CreateDirectory(outputDirectory);
 
             Camera src;
             if (view == "scene")
@@ -895,6 +951,28 @@ namespace McpBridge
                 ["key"] = key.ToString(),
                 ["action"] = action,
                 ["held"] = new JArray(heldKeys.Select(k => k.ToString())),
+                ["pendingReleases"] = PendingReleaseJson(),
+            });
+        }
+
+        static JArray PendingReleaseJson()
+        {
+            double now = EditorApplication.timeSinceStartup;
+            return new JArray(pendingReleases.Select(item => new JObject
+            {
+                ["key"] = item.Key.ToString(),
+                ["secondsRemaining"] = Math.Max(0.0, item.Value - now),
+            }));
+        }
+
+        static JObject CmdGetInputState()
+        {
+            return Ok(new JObject
+            {
+                ["isPlaying"] = EditorApplication.isPlaying,
+                ["keyboardAvailable"] = Keyboard.current != null,
+                ["held"] = new JArray(heldKeys.Select(k => k.ToString())),
+                ["pendingReleases"] = PendingReleaseJson(),
             });
         }
 

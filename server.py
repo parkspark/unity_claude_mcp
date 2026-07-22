@@ -143,9 +143,31 @@ def unity_delete_gameobject(target: str) -> str:
 
 
 @mcp.tool()
-def unity_add_component(target: str, component_type: str) -> str:
-    """Add a component to a GameObject by type name, e.g. "Rigidbody", "BoxCollider", "UnityEngine.Light"."""
-    return _send("add_component", {"target": target, "component_type": component_type})
+def unity_add_component(target: str, component_type: str, allow_multiple: bool = False) -> str:
+    """Add a component to a GameObject by type name.
+
+    Idempotent by default: if the component already exists, returns it with
+    ``alreadyPresent=true`` instead of adding a duplicate. Set allow_multiple
+    only when duplicate components are intentionally required.
+    """
+    return _send("add_component", {
+        "target": target, "component_type": component_type,
+        "allow_multiple": allow_multiple,
+    })
+
+
+@mcp.tool()
+def unity_remove_component(
+    target: str, component_type: str, remove_all: bool = False,
+) -> str:
+    """Remove a component from a GameObject (with Undo support).
+
+    Transform cannot be removed. By default only the first matching component
+    is removed; set remove_all=true to remove accidental duplicates.
+    """
+    return _send("remove_component", {
+        "target": target, "component_type": component_type, "remove_all": remove_all,
+    })
 
 
 @mcp.tool()
@@ -262,7 +284,11 @@ def unity_screenshot(
     height: int = 720,
     output_path: Optional[str] = None,
 ) -> str:
-    """Capture a screenshot from the main camera ("game") or the Scene view camera ("scene"). Returns the saved PNG path."""
+    """Capture a screenshot from the main camera ("game") or the Scene view camera ("scene").
+
+    Missing parent directories in output_path are created automatically.
+    Returns the saved PNG path.
+    """
     return _send("screenshot", _clean({
         "view": view, "width": width, "height": height, "output_path": output_path,
     }), timeout=60.0)
@@ -278,6 +304,12 @@ def unity_send_key(key: str, action: str = "tap", duration: float = 0.15) -> str
     Requires play mode. Combos: press right → tap space → release right.
     """
     return _send("send_key", {"key": key, "action": action.lower(), "duration": duration})
+
+
+@mcp.tool()
+def unity_get_input_state() -> str:
+    """Inspect simulated keyboard state: currently held keys and scheduled tap releases."""
+    return _send("get_input_state")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 [project]
 name = "unity-mcp"
-version = "0.2.0"
+version = "0.2.1"
 description = "MCP server that controls the Unity Editor via an in-editor TCP bridge"
 requires-python = ">=3.10"
 dependencies = ["mcp>=1.2.0"]
